@@ -1,0 +1,4 @@
+__pycache__/
+*.jsonl.gz
+*.qdict
+/out/

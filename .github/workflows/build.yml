@@ -1,0 +1,94 @@
+name: Build dictionaries
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Name of the release. Today's date if empty.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency: build
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      languages: ${{ steps.languages.outputs.languages }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          version="${VERSION:-$(date -u +%F)}"
+          if ! [[ "$version" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            echo "::error::A version may only have letters, digits, dots, dashes and underscores."
+            exit 1
+          fi
+          # Apps rely on the checksums of a release, so it never changes.
+          if gh release view "$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::Release $version exists already. Choose another version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - id: languages
+        run: echo "languages=$(jq -c '[.[] | {code, source}]' languages.json)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    name: build (${{ matrix.language.code }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        language: ${{ fromJson(needs.prepare.outputs.languages) }}
+    env:
+      CODE: ${{ matrix.language.code }}
+      SOURCE: ${{ matrix.language.source }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Download the source
+        run: curl --fail --location --silent --show-error --retry 5 --retry-all-errors --output "$RUNNER_TEMP/source.jsonl.gz" "$SOURCE"
+      - name: Build
+        run: |
+          mkdir out
+          python3 build_dictionary.py "$CODE" "$RUNNER_TEMP/source.jsonl.gz" "out/$CODE.qdict"
+      - name: Check
+        run: python3 check_dictionary.py "$CODE" "out/$CODE.qdict" "out/$CODE.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dictionary-${{ matrix.language.code }}
+          path: out/
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dictionary-*
+          path: out
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          python3 describe_release.py out notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          gh release create "$VERSION" out/*.qdict out/dictionaries.json \
+            --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md

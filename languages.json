@@ -1,0 +1,30 @@
+[
+  {
+    "code": "en",
+    "name": "English",
+    "source": "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz",
+    "minimumWords": 1200000,
+    "expected": ["house", "run", "serendipity", "ephemeral"]
+  },
+  {
+    "code": "de",
+    "name": "German",
+    "source": "https://kaikki.org/dictionary/downloads/de/de-extract.jsonl.gz",
+    "minimumWords": 850000,
+    "expected": ["Haus", "laufen", "schön", "Straße"]
+  },
+  {
+    "code": "fr",
+    "name": "French",
+    "source": "https://kaikki.org/dictionary/downloads/fr/fr-extract.jsonl.gz",
+    "minimumWords": 1800000,
+    "expected": ["maison", "courir", "école", "cœur"]
+  },
+  {
+    "code": "es",
+    "name": "Spanish",
+    "source": "https://kaikki.org/dictionary/downloads/es/es-extract.jsonl.gz",
+    "minimumWords": 720000,
+    "expected": ["casa", "correr", "árbol", "corazón"]
+  }
+]
