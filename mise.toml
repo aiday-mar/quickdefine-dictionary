@@ -1,0 +1,43 @@
+min_version = "2025.12.0"
+
+[settings]
+# Without this, older versions of mise choose the free-threaded Python and fail to install it.
+python.precompiled_flavor = "install_only_stripped"
+
+[tools]
+jq = "1.8.1"
+python = "3.14.6"
+
+[tasks.build]
+description = "Download the latest source of a language, then build and check out/<language>.qdict"
+usage = 'arg "<language>" help="Code from languages.json, such as es"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+code="${usage_language?}"
+source=$(jq -er --arg code "$code" '.[] | select(.code == $code) | .source' languages.json) ||
+  { echo "There is no language $code in languages.json." >&2; exit 1; }
+mkdir -p sources out
+file="sources/$code.jsonl.gz"
+
+# Only downloads a source that has changed since the last time.
+rm -f "$file.part"
+newer=()
+if [ -f "$file" ]; then newer=(--time-cond "$file"); fi
+curl --fail --location --silent --show-error --remote-time --retry 5 --retry-all-errors \
+  ${newer[@]+"${newer[@]}"} --output "$file.part" "$source"
+if [ -s "$file.part" ]; then mv "$file.part" "$file"; else rm -f "$file.part"; fi
+
+python3 build_dictionary.py "$code" "$file" "out/$code.qdict"
+python3 check_dictionary.py "$code" "out/$code.qdict" "out/$code.json"
+'''
+
+[tasks.release]
+description = "Let GitHub build all languages and publish them as a release"
+usage = 'arg "[version]" help="Name of the release, today if left out"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+gh workflow run build.yml --field version="${usage_version:-}"
+echo "Started. Follow it with: gh run watch"
+'''

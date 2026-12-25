@@ -38,35 +38,24 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - id: languages
-        run: echo "languages=$(jq -c '[.[] | {code, source}]' languages.json)" >> "$GITHUB_OUTPUT"
+        run: echo "languages=$(jq -c '[.[].code]' languages.json)" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
-    name: build (${{ matrix.language.code }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       matrix:
         language: ${{ fromJson(needs.prepare.outputs.languages) }}
     env:
-      CODE: ${{ matrix.language.code }}
-      SOURCE: ${{ matrix.language.source }}
+      CODE: ${{ matrix.language }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      - name: Download the source
-        run: curl --fail --location --silent --show-error --retry 5 --retry-all-errors --output "$RUNNER_TEMP/source.jsonl.gz" "$SOURCE"
-      - name: Build
-        run: |
-          mkdir out
-          python3 build_dictionary.py "$CODE" "$RUNNER_TEMP/source.jsonl.gz" "out/$CODE.qdict"
-      - name: Check
-        run: python3 check_dictionary.py "$CODE" "out/$CODE.qdict" "out/$CODE.json"
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+      - run: mise run build "$CODE"
       - uses: actions/upload-artifact@v7
         with:
-          name: dictionary-${{ matrix.language.code }}
+          name: dictionary-${{ matrix.language }}
           path: out/
           if-no-files-found: error
           compression-level: 0
@@ -78,6 +67,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
       - uses: actions/download-artifact@v8
         with:
           pattern: dictionary-*

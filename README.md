@@ -8,7 +8,7 @@ per language, with definitions in that same language. They are attached to the
 
 1. Open [Build dictionaries](https://github.com/aiday-mar/quickdefine-dictionary/actions/workflows/build.yml) and choose
    **Run workflow**. The version is today's date unless you enter another one.
-   From a terminal: `gh workflow run build.yml --repo aiday-mar/quickdefine-dictionary`
+   From a terminal: `mise run release`, or `mise run release <version>`.
 2. GitHub downloads the latest data, builds and checks every language, and publishes a release. If one language fails,
    nothing is released.
 3. To use it in the app, put the version, sizes and checksums from the release notes in `availableDictionaries` in the
@@ -24,7 +24,15 @@ Add it to [languages.json](./languages.json). The data has to come from the Wikt
 
 ## Building on your own computer
 
-[build_dictionary.py](./build_dictionary.py) only needs Python 3. It explains how to run it, and the file format.
+With [mise](https://mise.jdx.dev/), which installs the same tools that GitHub uses:
+
+```
+mise trust && mise install
+mise run build es
+```
+
+This downloads the source to `sources`, and builds and checks `out/es.qdict`. The file format is described in
+[build_dictionary.py](./build_dictionary.py).
 
 ## Source and license
 
