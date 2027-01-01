@@ -7,7 +7,8 @@ Usage:
 
 The sources of all languages are in languages.json.
 
-Keeps what the app shows: every meaning, its first example, and the first pronunciation.
+Keeps what the app shows: every meaning, its first example, and the first pronunciation. Also the synonyms of
+each meaning, which the app accepts when the user practices a word.
 
 File format, read by DictionaryReader.kt (integers are big-endian, 32 bits):
     "QDICT002", block count, compressed index size, index size, compressed common words size,
@@ -21,6 +22,7 @@ sort_key), and words with the same key are always in the same block. The lines o
     0meaning, or ~meaning if it only says which word this is a form of
     1meaning nested in the one above it, and so on for deeper levels
     >example of the meaning above it
+    +synonym\tanother synonym of the meaning above it, which releases before 2027 don't have
 """
 import gzip
 import hashlib
@@ -34,6 +36,7 @@ from collections import Counter, defaultdict
 BLOCK_SIZE = 64 * 1024
 MAGIC = b"QDICT002"
 COMMON_WORDS = 100_000
+MAX_SYNONYMS = 12
 
 TOKEN = re.compile(r"[^\W\d_]+(?:['\u2019-][^\W\d_]+)*")
 
@@ -61,15 +64,46 @@ def first_example(sense):
     return None
 
 
+def sense_numbers(index):
+    """The numbers in "1, 3\u20135" or "2a", as the Wiktionaries write which meanings a synonym is for."""
+    numbers = set()
+    for part in str(index).split(","):
+        bounds = [int(n) for n in re.findall(r"\d+", part)]
+        if bounds:
+            numbers.update(range(bounds[0], min(bounds[-1], bounds[0] + 50) + 1))
+    return numbers
+
+
+def synonyms_by_sense(entry):
+    """The synonyms of each sense of an entry, in the same order as the senses."""
+    senses = entry.get("senses", ())
+    found = [[s.get("word") for s in sense.get("synonyms", ())] for sense in senses]
+    for synonym in entry.get("synonyms", ()):
+        numbers = sense_numbers(synonym.get("sense_index", ""))
+        for position, sense in enumerate(senses):
+            own_numbers = sense_numbers(sense.get("sense_index") or position + 1)
+            # Without a number, it is only clear which meaning is meant if there is no other, or if it is repeated.
+            if numbers & own_numbers if numbers else (
+                    len(senses) == 1 or synonym.get("sense") in sense.get("glosses", ()) and synonym.get("sense")):
+                found[position].append(synonym.get("word"))
+    return [usable_synonyms(words, entry["word"]) for words in found]
+
+
+def usable_synonyms(words, word):
+    # Some are notes, or lead to a page such as "Thesaurus:large".
+    cleaned = [clean(w) for w in words if w and not re.search(r"[:()\[\]{}\u2026]", w)]
+    return [w for w in dict.fromkeys(cleaned) if w and w != word][:MAX_SYNONYMS]
+
+
 class Meaning:
     def __init__(self, text):
-        self.text, self.example, self.is_form, self.nested = text, None, False, {}
+        self.text, self.example, self.is_form, self.synonyms, self.nested = text, None, False, [], {}
 
 
 def meanings(entry):
     """The meanings of an entry as a tree: a sense lists the glosses of the meanings it is nested in."""
     root = {}
-    for sense in entry.get("senses", ()):
+    for sense, synonyms in zip(entry.get("senses", ()), synonyms_by_sense(entry)):
         glosses = [clean(g) for g in sense.get("raw_glosses") or sense.get("glosses") or ()]
         glosses = [g for g in glosses if g]
         siblings, meaning = root, None
@@ -79,6 +113,7 @@ def meanings(entry):
         if meaning:
             meaning.example = meaning.example or first_example(sense)
             meaning.is_form = "form-of" in sense.get("tags", ())
+            meaning.synonyms = list(dict.fromkeys(meaning.synonyms + synonyms))[:MAX_SYNONYMS]
     return root
 
 
@@ -87,6 +122,8 @@ def write_meanings(siblings, level, lines):
         lines.append(("~" if level == 0 and meaning.is_form else str(min(level, 9))) + meaning.text)
         if meaning.example:
             lines.append(">" + meaning.example)
+        if meaning.synonyms:
+            lines.append("+" + "\t".join(meaning.synonyms))
         write_meanings(meaning.nested, level + 1, lines)
 
 
@@ -112,7 +149,7 @@ def common_words(words):
     for word, text in words.items():
         mentioned = Counter()
         for line in text.split("\n"):
-            if not line or line[0] in "#~":
+            if not line or line[0] in "#~+":
                 continue
             weight = 3 if line[0] == ">" else 1  # Examples are closer to everyday language.
             tokens = TOKEN.findall(line[1:])
