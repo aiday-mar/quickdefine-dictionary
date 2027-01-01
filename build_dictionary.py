@@ -7,7 +7,8 @@ Usage:
 
 The sources of all languages are in languages.json.
 
-Keeps what the app shows: every meaning, its first example, and the first pronunciation. Also the synonyms of
+Keeps what the app shows: every meaning, its first example, the first pronunciation, and the gender
+of nouns, which the app needs for their articles. Also the synonyms of
 each meaning, which the app accepts when the user practices a word.
 
 File format, read by DictionaryReader.kt (integers are big-endian, 32 bits):
@@ -19,6 +20,8 @@ common words are for suggestions and corrections, one per line, best first. The 
 sort_key), and words with the same key are always in the same block. The lines of a block:
     =word
     #part of speech\tpronunciation
+    %gender of the German or French noun above it: some of "m", "f" and "n", in German the usual one
+        first, and "p" if it has no singular. Nothing if it is unknown. Releases before 2027 don't have these lines.
     0meaning, or ~meaning if it only says which word this is a form of
     1meaning nested in the one above it, and so on for deeper levels
     >example of the meaning above it
@@ -127,17 +130,47 @@ def write_meanings(siblings, level, lines):
         write_meanings(meaning.nested, level + 1, lines)
 
 
+def gender(entry, language):
+    """The gender of a noun as in the file, or None if the app doesn't need it."""
+    # The Spanish Wiktionary names it in the part of speech, and English has none. Names have no article.
+    if language not in ("de", "fr") or entry["pos"] != "noun":
+        return None
+    tags = entry.get("tags", ())
+    genders = "".join(tag[0] for tag in ("masculine", "feminine", "neuter") if tag in tags)
+    if all("form-of" in sense.get("tags", ()) for sense in entry.get("senses", ())):
+        return ""
+    if language == "fr":
+        return genders + "p" if genders and "plural" in tags and not {"singular", "invariable"} & set(tags) else genders
+    singular = [form for form in entry.get("forms", ())
+                if form["form"] == entry["word"] and {"nominative", "singular"} <= set(form.get("tags", ()))]
+    # "Beamter" is only right without an article, as it is "der Beamte".
+    if singular and not any(form.get("article") for form in singular) and any(
+            "ohne Artikel" in tag for form in singular for tag in form.get("raw_tags", ())):
+        return ""
+    # The usual article comes first: "die/der/das Butter".
+    articles = [form.get("article") for form in singular]
+    usual = [{"der": "m", "die": "f", "das": "n"}.get(article) for article in articles]
+    genders = "".join(sorted(genders, key=lambda letter: usual.index(letter) if letter in usual else len(usual)))
+    is_plural = not singular and any(
+        form["form"] == entry["word"] and form.get("article") == "die" and {"nominative", "plural"} <= set(form.get("tags", ()))
+        for form in entry.get("forms", ()))
+    return genders or ("p" if is_plural else "")
+
+
 def part_of_speech_name(entry):
     # Only the Wiktionaries in other languages have titles, which are in that language.
     return clean(entry.get("pos_title") or PARTS_OF_SPEECH.get(entry["pos"], entry["pos"].replace("_", " ")))
 
 
-def entry_lines(entry):
+def entry_lines(entry, language):
     tree = meanings(entry)
     if not tree:
         return None
     pronunciation = next((clean(s["ipa"]) for s in entry.get("sounds", ()) if s.get("ipa")), "")
     lines = [f"#{part_of_speech_name(entry)}\t{pronunciation}"]
+    noun_gender = gender(entry, language)
+    if noun_gender is not None:
+        lines.append("%" + noun_gender)
     write_meanings(tree, 0, lines)
     return "\n".join(lines) + "\n"
 
@@ -149,7 +182,7 @@ def common_words(words):
     for word, text in words.items():
         mentioned = Counter()
         for line in text.split("\n"):
-            if not line or line[0] in "#~+":
+            if not line or line[0] in "#%~+":
                 continue
             weight = 3 if line[0] == ">" else 1  # Examples are closer to everyday language.
             tokens = TOKEN.findall(line[1:])
@@ -190,7 +223,7 @@ def read_words(language, source):
             entry = json.loads(line)
             if entry.get("lang_code") != language:
                 continue  # A Wiktionary also has words of other languages, and redirects.
-            text = entry_lines(entry)
+            text = entry_lines(entry, language)
             if text:
                 words[clean(entry["word"])].append(text)
     return {word: "".join(texts) for word, texts in words.items()}

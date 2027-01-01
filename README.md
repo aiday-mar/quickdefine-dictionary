@@ -38,6 +38,6 @@ This downloads the source to `sources`, and builds and checks `out/es.qdict`. Th
 
 The dictionaries are made from [Wiktionary](https://www.wiktionary.org/), as extracted by
 [kaikki.org](https://kaikki.org/) with [wiktextract](https://github.com/tatuylonen/wiktextract). They are shortened:
-only the meanings, one example and the synonyms for each, the part of speech and one pronunciation are kept. The text is by the
+only the meanings, one example and the synonyms for each, the part of speech, the gender of nouns and one pronunciation are kept. The text is by the
 contributors of Wiktionary and available under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), and so are the dictionaries.
